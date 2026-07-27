@@ -7,6 +7,7 @@ import {
   createTestServer,
   createWorkspaceViaHttp,
   createWorkspaceViaService,
+  expectStatus,
   parseResponse,
   signUp,
   trackTestServer,
@@ -105,5 +106,13 @@ describe('server fixture factories', () => {
 
     expect(parsed).toMatchObject({ statusCode: 202, body: { accepted: true } });
     expect(parsed.response).toBe(response);
+  });
+
+  it('names the status and shows the body when a status assertion fails', () => {
+    const response = { statusCode: 500, body: 'Internal Server Error' };
+    const failure = () => expectStatus(response as never, 'sign-up').toBe(200);
+
+    expect(failure).toThrowError(/expected 500 to be 200/);
+    expect(failure).toThrowError(/sign-up body: "Internal Server Error"/);
   });
 });

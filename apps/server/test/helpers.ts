@@ -116,6 +116,12 @@ export function parseJsonBody<T>(response: { body: string }): T {
   return JSON.parse(response.body) as T;
 }
 
+// Assert the status before touching the body. Parsing first turns any unexpected
+// status into "Unexpected end of JSON input" and hides what actually broke.
+export function expectStatus(response: LightMyRequestResponse, label: string) {
+  return expect(response.statusCode, `${label} body: ${JSON.stringify(response.body)}`);
+}
+
 // Parses unconditionally, so calling this on a response you only need the status
 // from turns every non-2xx into "SyntaxError: Unexpected end of JSON input" and
 // hides what actually broke. If a test only needs the status, read
@@ -141,14 +147,14 @@ export async function signUp(
   name: string,
   password = 'password123',
 ): Promise<SignedUpUser> {
-  const parsed = parseResponse<SignUpBody>(
-    await server.inject({
-      method: 'POST',
-      url: '/api/auth/sign-up/email',
-      headers: { 'content-type': 'application/json' },
-      payload: { email, password, name },
-    }),
-  );
+  const response = await server.inject({
+    method: 'POST',
+    url: '/api/auth/sign-up/email',
+    headers: { 'content-type': 'application/json' },
+    payload: { email, password, name },
+  });
+  expectStatus(response, 'sign-up').toBe(200);
+  const parsed = parseResponse<SignUpBody>(response);
 
   return {
     ...parsed,
@@ -162,14 +168,15 @@ export async function createWorkspaceViaHttp(
   cookie: string,
   name: string,
 ): Promise<ParsedResponse<WorkspaceBody>> {
-  return parseResponse<WorkspaceBody>(
-    await server.inject({
-      method: 'POST',
-      url: '/api/workspaces',
-      headers: { 'content-type': 'application/json', cookie },
-      payload: { name },
-    }),
-  );
+  const response = await server.inject({
+    method: 'POST',
+    url: '/api/workspaces',
+    headers: { 'content-type': 'application/json', cookie },
+    payload: { name },
+  });
+  expectStatus(response, 'create workspace').toBeLessThan(300);
+
+  return parseResponse<WorkspaceBody>(response);
 }
 
 export async function createProjectViaHttp(
@@ -178,14 +185,15 @@ export async function createProjectViaHttp(
   workspaceSlug: string,
   name: string,
 ): Promise<ParsedResponse<ProjectBody>> {
-  return parseResponse<ProjectBody>(
-    await server.inject({
-      method: 'POST',
-      url: '/api/projects',
-      headers: { 'content-type': 'application/json', cookie },
-      payload: { workspaceSlug, name },
-    }),
-  );
+  const response = await server.inject({
+    method: 'POST',
+    url: '/api/projects',
+    headers: { 'content-type': 'application/json', cookie },
+    payload: { workspaceSlug, name },
+  });
+  expectStatus(response, 'create project').toBeLessThan(300);
+
+  return parseResponse<ProjectBody>(response);
 }
 
 export async function createWorkspaceViaService(name: string, ownerUserId: string) {

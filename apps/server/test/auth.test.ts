@@ -4,7 +4,7 @@ import { db, oauthClients } from '@repo/db';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 
-import { createTestServer, parseResponse, signUp } from './helpers.js';
+import { createTestServer, expectStatus, parseResponse, signUp } from './helpers.js';
 
 interface AuthBody {
   user: { email: string; name: string };
@@ -54,8 +54,8 @@ describe('Auth endpoints', () => {
       },
     });
 
-    const { statusCode, body } = parseResponse<AuthBody>(response);
-    expect(statusCode).toBe(200);
+    expectStatus(response, 'sign-in').toBe(200);
+    const { body } = parseResponse<AuthBody>(response);
     expect(body.user).toBeDefined();
     expect(body.user.email).toBe(`signin-${testEmail}`);
     expect(body.token).toBeDefined();
@@ -79,11 +79,11 @@ describe('Auth endpoints', () => {
       },
     });
 
-    const { statusCode, body } = parseResponse<{
+    expectStatus(response, 'session').toBe(200);
+    const { body } = parseResponse<{
       session: unknown;
       user: { email: string };
     }>(response);
-    expect(statusCode).toBe(200);
     expect(body.session).toBeDefined();
     expect(body.user).toBeDefined();
     expect(body.user.email).toBe(`session-${testEmail}`);
@@ -95,8 +95,8 @@ describe('Auth endpoints', () => {
       url: '/api/auth/get-session',
     });
 
-    const { statusCode, body } = parseResponse<null>(response);
-    expect(statusCode).toBe(200);
+    expectStatus(response, 'session without cookie').toBe(200);
+    const { body } = parseResponse<null>(response);
     // Better Auth returns null when no session exists
     expect(body).toBeNull();
   });
@@ -124,8 +124,8 @@ describe('Auth endpoints', () => {
     });
 
     // Better Auth returns 422 for validation errors (duplicate email)
-    const { statusCode, body } = parseResponse<ErrorBody>(secondResponse);
-    expect(statusCode).toBe(422);
+    expectStatus(secondResponse, 'duplicate email').toBe(422);
+    const { body } = parseResponse<ErrorBody>(secondResponse);
     expect(body.message).toBeDefined();
   });
 
@@ -144,8 +144,8 @@ describe('Auth endpoints', () => {
       },
     });
 
-    const { statusCode, body } = parseResponse<ErrorBody>(response);
-    expect(statusCode).toBe(400);
+    expectStatus(response, 'short password').toBe(400);
+    const { body } = parseResponse<ErrorBody>(response);
     expect(body.code).toBe('PASSWORD_TOO_SHORT');
   });
 
@@ -161,8 +161,8 @@ describe('Auth endpoints', () => {
       },
     });
 
-    const { statusCode, body } = parseResponse<ErrorBody>(response);
-    expect(statusCode).toBe(400);
+    expectStatus(response, 'weak seed password').toBe(400);
+    const { body } = parseResponse<ErrorBody>(response);
     expect(body.code).toBe('PASSWORD_TOO_SHORT');
   });
 
@@ -185,8 +185,8 @@ describe('Auth endpoints', () => {
     });
 
     // Better Auth returns 401 for authentication failures
-    const { statusCode, body } = parseResponse<ErrorBody>(response);
-    expect(statusCode).toBe(401);
+    expectStatus(response, 'bad credentials').toBe(401);
+    const { body } = parseResponse<ErrorBody>(response);
     expect(body.message).toBeDefined();
   });
 

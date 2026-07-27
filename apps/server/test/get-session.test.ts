@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { getSessionFromRequest } from '../src/auth/get-session.js';
 import { HttpError } from '../src/auth/require-permission.js';
 
-import { createTestServer, parseResponse, signUp } from './helpers.js';
+import { createTestServer, expectStatus, parseResponse, signUp } from './helpers.js';
 
 let app: FastifyInstance;
 let sessionCookie: string;
@@ -58,11 +58,11 @@ describe('getSessionFromRequest', () => {
       headers: { cookie: sessionCookie },
     });
 
-    const { statusCode, body } = parseResponse<{
+    expectStatus(res, 'session with cookie').toBe(200);
+    const { body } = parseResponse<{
       user: { id: string; name: string };
       session: { userId: string };
     }>(res);
-    expect(statusCode).toBe(200);
     expect(body.user).toBeDefined();
     expect(body.user.name).toBe('Guard Tester');
     expect(body.session).toBeDefined();
@@ -75,8 +75,8 @@ describe('getSessionFromRequest', () => {
       url: '/test/session-none',
     });
 
-    const { statusCode, body } = parseResponse<null>(res);
-    expect(statusCode).toBe(200);
+    expectStatus(res, 'session without cookie').toBe(200);
+    const { body } = parseResponse<null>(res);
     expect(body).toBeNull();
   });
 });
@@ -84,22 +84,22 @@ describe('getSessionFromRequest', () => {
 describe('error handler', () => {
   it('returns 401 JSON for HttpError(401)', async () => {
     const res = await app.inject({ method: 'GET', url: '/test/throw-401' });
-    const { statusCode, body } = parseResponse<{ error: string }>(res);
-    expect(statusCode).toBe(401);
+    expectStatus(res, 'HttpError 401').toBe(401);
+    const { body } = parseResponse<{ error: string }>(res);
     expect(body.error).toBe('Unauthorized');
   });
 
   it('returns 403 JSON for HttpError(403)', async () => {
     const res = await app.inject({ method: 'GET', url: '/test/throw-403' });
-    const { statusCode, body } = parseResponse<{ error: string }>(res);
-    expect(statusCode).toBe(403);
+    expectStatus(res, 'HttpError 403').toBe(403);
+    const { body } = parseResponse<{ error: string }>(res);
     expect(body.error).toBe('Forbidden');
   });
 
   it('returns 404 JSON for HttpError(404)', async () => {
     const res = await app.inject({ method: 'GET', url: '/test/throw-404' });
-    const { statusCode, body } = parseResponse<{ error: string }>(res);
-    expect(statusCode).toBe(404);
+    expectStatus(res, 'HttpError 404').toBe(404);
+    const { body } = parseResponse<{ error: string }>(res);
     expect(body.error).toBe('Not found');
   });
 });
