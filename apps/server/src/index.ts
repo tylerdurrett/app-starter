@@ -108,10 +108,30 @@ async function handleBetterAuthRequest(request: FastifyRequest, reply: FastifyRe
     }
   }
 
-  const webRequest = new Request(url.toString(), {
-    method: request.method,
-    headers: request.headers as HeadersInit,
-    body,
+  // Rebuild on clone() instead of letting undici tee the body stream.
+  //
+  // undici implements Request.clone() by tee-ing the body and registering the
+  // branch the ORIGINAL keeps in a FinalizationRegistry keyed on the clone, so
+  // once the caller drops its clone, GC cancels the original's live body.
+  // BetterAuth reads the body through one clone and then clones ctx.request
+  // again on paths that hand the request to a hook — sign-up with email
+  // verification does exactly this — so a GC pause between the two throws
+  // "TypeError: unusable" and the request 500s with an empty body.
+  //
+  // We already hold the whole body in memory, so serving each clone from that
+  // buffer is both immune to the collection race and cheaper than a tee.
+  const buildWebRequest = () =>
+    new Request(url.toString(), {
+      method: request.method,
+      headers: request.headers as HeadersInit,
+      body,
+    });
+
+  const webRequest = buildWebRequest();
+  Object.defineProperty(webRequest, 'clone', {
+    value: buildWebRequest,
+    writable: true,
+    configurable: true,
   });
 
   // Process with Better Auth

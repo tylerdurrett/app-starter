@@ -116,6 +116,10 @@ export function parseJsonBody<T>(response: { body: string }): T {
   return JSON.parse(response.body) as T;
 }
 
+// Parses unconditionally, so calling this on a response you only need the status
+// from turns every non-2xx into "SyntaxError: Unexpected end of JSON input" and
+// hides what actually broke. If a test only needs the status, read
+// `response.statusCode` directly and assert it first.
 export function parseResponse<Body>(response: LightMyRequestResponse): ParsedResponse<Body> {
   return {
     response,
