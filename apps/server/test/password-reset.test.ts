@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 
-import { createTestServer, parseResponse, signUp } from './helpers.js';
+import { createTestServer, expectStatus, parseResponse, signUp } from './helpers.js';
 
 // Spy on sendEmail so we can assert on the reset link without touching Resend.
 const sendEmailMock = vi.fn(async () => {});
@@ -31,12 +31,6 @@ function tokenFromLastEmail() {
   const urlMatch = text.match(/https?:\/\/\S+/);
   if (!urlMatch) throw new Error('No URL in email body');
   return tokenFromUrl(urlMatch[0]);
-}
-
-// Assert the status before touching the body. Parsing first turns any unexpected
-// status into "Unexpected end of JSON input" and hides what actually broke.
-function expectStatus(response: LightMyRequestResponse, label: string) {
-  return expect(response.statusCode, `${label} body: ${JSON.stringify(response.body)}`);
 }
 
 describe('Password reset endpoints', () => {
