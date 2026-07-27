@@ -1,6 +1,14 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createTestServer, parseResponse, signUp } from './helpers.js';
+import { createTestServer, signUp } from './helpers.js';
+
+// Vitest does not run the suite with --expose-gc, so opt in here instead of
+// making every server test pay for the flag.
+setFlagsFromString('--expose-gc');
+const forceGarbageCollection = runInNewContext('gc') as () => void;
 
 const sendEmailMock = vi.fn(async () => {});
 vi.mock('../src/email/send.js', () => ({ sendEmail: sendEmailMock }));
@@ -79,8 +87,9 @@ describe('email verification configuration', () => {
       },
     });
 
-    const { statusCode } = parseResponse<unknown>(response);
-    expect(statusCode).toBe(200);
+    // Assert the status before touching the body. Parsing first turns any
+    // non-200 into "Unexpected end of JSON input" and hides the real status.
+    expect(response.statusCode, `sign-up body: ${JSON.stringify(response.body)}`).toBe(200);
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
 
     const sent = sendEmailMock.mock.calls.at(-1)?.[0] as
@@ -93,5 +102,43 @@ describe('email verification configuration', () => {
     expect(consoleLog).not.toHaveBeenCalled();
 
     consoleLog.mockRestore();
+  });
+
+  // Regression: Better Auth's sign-up route reads the body through
+  // `request.clone()` and then clones `ctx.request` a second time to hand to
+  // sendVerificationEmail. undici implements clone() by tee-ing the body and
+  // registering the branch the ORIGINAL keeps in a FinalizationRegistry keyed
+  // on the clone, so collecting the first clone cancels the live request body
+  // and the second clone throws "TypeError: unusable" -> 500 with an empty
+  // body. Only the verification-enabled path clones twice, which is why this
+  // never bit the disabled path. Forcing GC during the request makes the
+  // formerly-intermittent failure deterministic.
+  it("survives garbage collection of Better Auth's internal request clone", async () => {
+    const app = await buildApp('true');
+
+    let collecting = true;
+    const collectRepeatedly = () => {
+      if (!collecting) return;
+      forceGarbageCollection();
+      setImmediate(collectRepeatedly);
+    };
+    setImmediate(collectRepeatedly);
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/auth/sign-up/email',
+        headers: { 'content-type': 'application/json' },
+        payload: {
+          email: `verification-gc-${Date.now()}@example.com`,
+          password: 'password123',
+          name: 'Verification Gc',
+        },
+      });
+
+      expect(response.statusCode, `sign-up body: ${JSON.stringify(response.body)}`).toBe(200);
+    } finally {
+      collecting = false;
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 
 import { createTestServer, parseResponse, signUp } from './helpers.js';
 
@@ -33,6 +33,12 @@ function tokenFromLastEmail() {
   return tokenFromUrl(urlMatch[0]);
 }
 
+// Assert the status before touching the body. Parsing first turns any unexpected
+// status into "Unexpected end of JSON input" and hides what actually broke.
+function expectStatus(response: LightMyRequestResponse, label: string) {
+  return expect(response.statusCode, `${label} body: ${JSON.stringify(response.body)}`);
+}
+
 describe('Password reset endpoints', () => {
   let app: FastifyInstance;
   const stamp = Date.now();
@@ -59,8 +65,7 @@ describe('Password reset endpoints', () => {
       payload: { email, redirectTo: REDIRECT_TO },
     });
 
-    const { statusCode } = parseResponse<unknown>(response);
-    expect(statusCode).toBe(200);
+    expectStatus(response, 'reset request').toBe(200);
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
 
     const sent = lastSentEmail();
@@ -81,8 +86,7 @@ describe('Password reset endpoints', () => {
     });
 
     // Better Auth returns 200 whether the email exists or not (no enumeration).
-    const { statusCode } = parseResponse<unknown>(response);
-    expect(statusCode).toBe(200);
+    expectStatus(response, 'reset request').toBe(200);
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
@@ -103,7 +107,7 @@ describe('Password reset endpoints', () => {
       payload: { newPassword, token },
     });
 
-    expect(parseResponse<unknown>(resetResponse).statusCode).toBe(200);
+    expectStatus(resetResponse, 'reset').toBe(200);
 
     // New password works
     const signInNew = await app.inject({
@@ -112,7 +116,7 @@ describe('Password reset endpoints', () => {
       headers: { 'content-type': 'application/json' },
       payload: { email, password: newPassword },
     });
-    expect(parseResponse<unknown>(signInNew).statusCode).toBe(200);
+    expectStatus(signInNew, 'sign-in with new password').toBe(200);
 
     // Old password no longer works
     const signInOld = await app.inject({
@@ -121,7 +125,7 @@ describe('Password reset endpoints', () => {
       headers: { 'content-type': 'application/json' },
       payload: { email, password: originalPassword },
     });
-    expect(parseResponse<unknown>(signInOld).statusCode).toBe(401);
+    expectStatus(signInOld, 'sign-in with old password').toBe(401);
   });
 
   it('rejects an invalid token', async () => {
@@ -133,9 +137,11 @@ describe('Password reset endpoints', () => {
     });
 
     // Better Auth returns 4xx with an INVALID_TOKEN code for bad/expired tokens.
-    const { statusCode, body } = parseResponse<{ code?: string; message?: string }>(response);
-    expect(statusCode).toBeGreaterThanOrEqual(400);
-    expect(statusCode).toBeLessThan(500);
+    // This one needs the body, so bound the status first — a 500 with an empty
+    // body would otherwise fail as a JSON parse error rather than as the 500.
+    expectStatus(response, 'invalid token').toBeGreaterThanOrEqual(400);
+    expectStatus(response, 'invalid token').toBeLessThan(500);
+    const { body } = parseResponse<{ code?: string; message?: string }>(response);
     expect(body.code ?? body.message).toBeDefined();
   });
 
@@ -154,7 +160,7 @@ describe('Password reset endpoints', () => {
       headers: { 'content-type': 'application/json' },
       payload: { newPassword, token },
     });
-    expect(parseResponse<unknown>(first).statusCode).toBe(200);
+    expectStatus(first, 'first reset').toBe(200);
 
     const second = await app.inject({
       method: 'POST',
@@ -162,6 +168,6 @@ describe('Password reset endpoints', () => {
       headers: { 'content-type': 'application/json' },
       payload: { newPassword: 'yetAnotherPw3', token },
     });
-    expect(parseResponse<unknown>(second).statusCode).toBeGreaterThanOrEqual(400);
+    expectStatus(second, 'reuse of consumed token').toBeGreaterThanOrEqual(400);
   });
 });
